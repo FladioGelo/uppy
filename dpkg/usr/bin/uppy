@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
-G=$'\e[1;32m' B=$'\e[1;34m' N=$'\e[0m'
+G=$'\e[1;32m' B=$'\e[1;34m' Y=$'\e[1;33m' N=$'\e[0m'
 
 apt=0 fp=0 y_apt= y_fp= last=
 
@@ -9,7 +9,7 @@ if (( $# == 0 )); then
     set -- -afy
 fi
 
-while getopts afyh opt; do
+while getopts afyvh opt; do
     case $opt in
         a) apt=1; last=a ;;
         f) fp=1; last=f ;;
@@ -19,11 +19,13 @@ while getopts afyh opt; do
                 f) y_fp=-y ;;
                 *) echo "${0##*/}: -y must follow -a or -f" >&2; exit 1 ;;
             esac ;;
+        v)  dpkg-query -W -f='${source:Upstream-Version}\n' uppy; exit 0 ;;
         h|*) echo "Usage: ${0##*/} [-a [-y]] [-f [-y]] [-h]
 
         Options:
           -a    update Debian package
           -f    update Flatpaks
+          -v    print the current installed uppy version from dpkg
           -h    show this help and exit
           -y    add -y option to the previus flag (es: -ay run apt upgrade -y, -afy run only flatpak with -y)
 
@@ -41,6 +43,7 @@ apt_update() {
     printf '\n%sAPT CHECK%s\n' "$G" "$N"
     sudo apt update
     local n
+    rebo=0;
     n=$(apt list --upgradable 2>/dev/null | grep -c upgradable || true)
     if ((n)); then
         notify-send -a uppy "$n packages can be upgraded" & sudo apt upgrade $y_apt
@@ -55,7 +58,15 @@ apt_update() {
 flatpak_update() {
     printf '\n%sFLATPAK CHECK%s\n' "$B" "$N"
     #sudo-check "--preserve-env=XDG_DATA_DIRS flatpak update -y"
-    flatpak update $y_fp
+    if ([ -z "$y_fp" ]); then
+        local updates=$(flatpak remote-ls --updates)
+        if [ -n "$updates" ]; then
+            notify-send -a uppy "Flatpak updates available"
+            flatpak update $y_fp
+        else
+            echo "Nothing to update"
+        fi
+    else flatpak update $y_fp; fi
     printf '\n%sCLEANUP%s\n' "$B" "$N"
     sudo-check "flatpak uninstall --unused -y"
 
@@ -68,7 +79,7 @@ stable-autoremove-check() {
     if ((n)); then
         notify-send -a uppy "$n packages can be removed" & sudo apt autoremove $y_apt
     else
-        echo "Nothing to remove" & notify-send -a uppy "Nothing to remove"
+        echo "Nothing to remove" #& notify-send -a uppy "Nothing to remove"
     fi
 
 }
@@ -76,7 +87,14 @@ stable-autoremove-check() {
 if ((apt)); then apt_update; fi
 if ((fp)); then flatpak_update; fi
 if ((apt)); then stable-autoremove-check; fi
-notify-send -a uppy "Update completed :)"
 
-#TO-DO instead of a multiple notification for no update and nothing to remove,
-# think about a global notification !STUPID IDEA!
+
+if [ -f /var/run/reboot-required ]; then
+    printf '\n%sREBOOT RECOMMENDED%s\n' "$Y" "$N"
+    notify-send -a uppy "I suggest you to reboot to complete update :)"
+else
+    notify-send -a uppy "Update completed :)"
+fi
+
+# TO-DO better notification and cpmunication for REBOOT RECOMMENDE
+# TO DO think about log ficture
